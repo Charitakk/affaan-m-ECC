@@ -395,8 +395,13 @@ if [ -n "$STDIN_CWD" ] && [ -d "$STDIN_CWD" ]; then
     export CLV2_NO_PROJECT=1
   fi
 else
-  unset CLAUDE_PROJECT_DIR
-  export CLV2_NO_PROJECT=1
+  # Payload cwd is missing or not a directory. Keep a valid inherited
+  # CLAUDE_PROJECT_DIR (explicit override, including non-git directories);
+  # otherwise force the global bucket. (Fork behavior, see #2746 tests.)
+  if [ -z "${CLAUDE_PROJECT_DIR:-}" ] || [ ! -d "${CLAUDE_PROJECT_DIR:-}" ]; then
+    unset CLAUDE_PROJECT_DIR
+    export CLV2_NO_PROJECT=1
+  fi
 fi
 
 # ─────────────────────────────────────────────
