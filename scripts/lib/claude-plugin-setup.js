@@ -24,6 +24,9 @@ const OFFICIAL_MARKETPLACE_REPO = 'affaan-m/ecc';
 const OFFICIAL_MARKETPLACE_URL = 'https://github.com/affaan-m/ECC';
 const PROVIDER_COMMAND_TIMEOUT_MS = 120 * 1000;
 const VALID_SCOPES = new Set(['user', 'project', 'local']);
+// Claude Code lists plugins synced from a claude.ai account with this scope. They
+// have no marketplace backing and cannot be installed, updated or removed here.
+const UNMANAGED_SCOPES = new Set(['synced']);
 const VALID_HOOK_MODES = new Set(['off', 'minimal', 'standard', 'strict']);
 
 class ClaudeSetupError extends Error {
@@ -91,16 +94,21 @@ function parseJsonArray(stdout, label) {
 }
 
 function parsePluginList(stdout) {
-  const plugins = parseJsonArray(stdout, 'plugin');
+  const parsed = parseJsonArray(stdout, 'plugin');
+  const isEccPlugin = plugin => plugin && (
+    plugin.id === CURRENT_PLUGIN_ID
+    || String(plugin.id || '').startsWith('ecc@')
+    || LEGACY_PLUGIN_IDS.has(plugin.id)
+    // Legacy install id prefix, kept for existing installs.
+    || String(plugin.id || '').startsWith('everything-claude-code@')
+  );
+  // Synced entries (current or legacy id) are not ours to manage, so they are
+  // left out before validation. Managed legacy installs keep the conflict policy.
+  const plugins = parsed.filter(plugin => !(
+    isEccPlugin(plugin) && UNMANAGED_SCOPES.has(plugin.scope)
+  ));
   for (const plugin of plugins) {
-    const isRelevant = plugin && (
-      plugin.id === CURRENT_PLUGIN_ID
-      || String(plugin.id || '').startsWith('ecc@')
-      || LEGACY_PLUGIN_IDS.has(plugin.id)
-      // Legacy install id prefix, kept for existing installs.
-      || String(plugin.id || '').startsWith('everything-claude-code@')
-    );
-    if (!isRelevant) continue;
+    if (!isEccPlugin(plugin)) continue;
     if (
       typeof plugin.id !== 'string'
       || !VALID_SCOPES.has(plugin.scope)

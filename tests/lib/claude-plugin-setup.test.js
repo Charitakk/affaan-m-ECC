@@ -244,6 +244,26 @@ test('fresh installs require an explicit scope and perform no mutation', () => {
   });
 });
 
+test('a plugin synced from claude.ai is ignored instead of failing the inventory', () => {
+  for (const id of ['ecc@synced', 'everything-claude-code@synced']) {
+    const synced = installedPlugin('synced', { id });
+    withFixture({ plugins: [synced] }, fixture => {
+      assertThrowsContaining(
+        () => setupClaudePlugin(setupOptions(fixture)),
+        ['scope', 'user', 'project', 'local']
+      );
+      assert.deepStrictEqual(mutationCalls(readCalls(fixture)), []);
+    });
+    withFixture({
+      plugins: [synced, installedPlugin('project')],
+      marketplaces: [officialMarketplace('project')],
+    }, fixture => {
+      const result = setupClaudePlugin(setupOptions(fixture, { hooks: 'minimal' }));
+      assert.strictEqual(result.scope, 'project');
+    });
+  }
+});
+
 test('an existing single-scope install defaults to its detected scope', () => {
   withFixture({
     plugins: [installedPlugin('project')],
