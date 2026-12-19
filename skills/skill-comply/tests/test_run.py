@@ -27,7 +27,7 @@ def cli(monkeypatch, tmp_path):
     monkeypatch.setattr(run, "__file__", str(tmp_path / "scripts" / "run.py"))
     monkeypatch.setattr(run, "generate_spec", Mock(return_value=spec))
     monkeypatch.setattr(run, "generate_scenarios", Mock(return_value=scenarios))
-    execute = Mock(return_value=SimpleNamespace(observations=observations))
+    execute = Mock(return_value=SimpleNamespace(observations=observations, timed_out=False))
     monkeypatch.setattr(run, "run_scenario", execute)
     report = Mock(return_value="Controlled compliance report\n")
     monkeypatch.setattr(run, "generate_report", report)
