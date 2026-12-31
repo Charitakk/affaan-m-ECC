@@ -10,7 +10,7 @@
     "id": "hand-seeded",
     "source": "manual-curation-pending-regeneration"
   },
-  "registryDigest": "054b37dd53783a322e4777dd5f5cb9a824d73609925cd73e11c66c3f5c5ca4e5",
+  "registryDigest": "e11e764e0f7aa988a7a47a23f11810e253d7b6888b1e48747bc784209a6d6aa7",
   "schemaVersion": 1,
   "triggers": {
     "skill:agent-runtime-gateway-smoke-test": [
