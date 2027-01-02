@@ -12,11 +12,11 @@
  * Benefits:
  * - Dev server runs detached (doesn't block Claude Code)
  * - Session persists (can run `tmux capture-pane -t <session> -p` to see logs on Unix)
- * - Session name matches project directory (allows multiple projects simultaneously)
+ * - Session name is the project directory plus "-ecc-dev" (allows multiple projects simultaneously)
  *
  * Session management (Unix):
  * - Checks tmux availability before transforming
- * - Kills any existing session with the same name (clean restart)
+ * - Kills the session a previous run started (clean restart)
  * - Creates new detached session
  * - Reports session name and how to view logs
  *
@@ -38,6 +38,30 @@ let data = '';
  */
 function mayRunChildProcess(command, platform = process.platform) {
   return platform !== 'win32' && isDevServerCommand(command);
+}
+
+// Text in which `&` does not end a background job: escapes, quoted strings,
+// comments, expansions and substitutions with nothing quoted or nested inside
+// (`$((a & b))`, `${x//&/y}`, `$(a & b)`), `&&`, `|&` and redirections
+// (`2>&1`, `&>`, `<&`).
+const NOT_A_JOB_RE = /\\[\s\S]|\$'(?:\\[\s\S]|[^\\'])*'|'[^']*'|"(?:\\[\s\S]|[^\\"])*"|\$\(\([^()'"`\\]*\)\)|\$\([^()'"`\\]*\)|\$\{[^{}'"`\\]*\}|`[^`'"\\]*`|(?<![^\s;&|()])#[^\n]*|&&|&>|[|<>]&/g;
+// What is left of an expansion or substitution that could not be read whole.
+const UNREAD_EXPANSION_RE = /\$[({]|`/;
+
+/**
+ * The command to run in the pane, or null when it must be left as written.
+ * A pane ends when its shell exits, so a trailing `&` is dropped: tmux already
+ * detaches the job. Any other use of `&` is left as written: when a
+ * foreground part follows the job, the pane would hide its output. A command
+ * whose expansions cannot be read is wrapped unchanged, as before.
+ */
+function paneCommand(cmd) {
+  const masked = cmd.replace(NOT_A_JOB_RE, text => '_'.repeat(text.length)).replace(/[ \t\r\n]+$/, '');
+  if (!masked.includes('&') || UNREAD_EXPANSION_RE.test(masked)) return cmd;
+  // Only shell blanks: any other space character belongs to the last argument.
+  const job = masked.slice(0, -1).replace(/[ \t]+$/, '');
+  if (!masked.endsWith('&') || /[&;\n]/.test(job)) return null;
+  return cmd.slice(0, job.length);
 }
 
 function run(rawInput) {
@@ -81,16 +105,19 @@ function run(rawInput) {
       } else {
         // Unix (macOS/Linux): Check tmux is available before transforming
         const tmuxCheck = spawnSync('which', ['tmux'], { encoding: 'utf8' });
-        if (tmuxCheck.status === 0) {
+        const paneCmd = paneCommand(cmd);
+        if (tmuxCheck.status === 0 && paneCmd !== null) {
           // Escape single quotes for shell safety: 'text' -> 'text'\''text'
-          const escapedCmd = cmd.replace(/'/g, "'\\''");
+          const escapedCmd = paneCmd.replace(/'/g, "'\\''");
 
           // Build the transformed command:
-          // 1. Kill existing session (silent if doesn't exist); "=" makes tmux
-          //    match the name exactly instead of killing a session it prefixes
+          // 1. Kill the session a previous run started (silent if doesn't exist).
+          //    "-ecc-dev" keeps it apart from the user's own session, which may be
+          //    named after the project; "=" makes tmux match the name exactly
+          //    instead of killing a session it prefixes
           // 2. Create new detached session with the dev command
           // 3. Echo confirmation message with instructions for viewing logs
-          const transformedCmd = `SESSION="${sessionName}"; tmux kill-session -t "=$SESSION" 2>/dev/null || true; tmux new-session -d -s "$SESSION" '${escapedCmd}' && echo "[Hook] Dev server started in tmux session '${sessionName}'. View logs: tmux capture-pane -t ${sessionName} -p -S -100"`;
+          const transformedCmd = `SESSION="${sessionName}-ecc-dev"; tmux kill-session -t "=$SESSION" 2>/dev/null || true; tmux new-session -d -s "$SESSION" '${escapedCmd}' && echo "[Hook] Dev server started in tmux session '$SESSION'. View logs: tmux capture-pane -t $SESSION -p -S -100"`;
           return JSON.stringify({
             ...input,
             tool_input: {
@@ -99,7 +126,7 @@ function run(rawInput) {
             },
           });
         }
-        // else: tmux not found, pass through original command unchanged
+        // else: tmux not found or not a single job, pass through original command unchanged
       }
     }
 
